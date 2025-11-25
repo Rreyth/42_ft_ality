@@ -1,3 +1,4 @@
 down -> test1
 down, forward -> test2
 down, forward, down -> test3
+down, forward, down -> test4

@@ -4,6 +4,7 @@ import System.Environment (getArgs)
 import Data.Char (toLower)
 import System.Exit (exitFailure, exitSuccess)
 import Parser.Grammar
+import Automaton.Build
 
 main :: IO ()
 main = do
@@ -38,7 +39,9 @@ runProgram path = do
     putStrLn ""
     putStrLn "=== Alphabet ==="
     mapM_ print (alphabet grammar)
+    putStrLn "\n=== Building automaton... ==="
+    let automaton = buildAutomaton grammar
+    print automaton
     -- TODO
-    -- buildAutomaton
     -- build mapping
-    -- enter loop
+    -- run

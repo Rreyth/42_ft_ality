@@ -1,15 +1,18 @@
-module Automaton.Types where
+module Automaton.Types
+    ( Transition
+    , Automaton(..)
+    ) where
 
-import qualified Data.Map as M
+import qualified Data.Map as Map
+import qualified Data.Set as Set
+import Utils.Types
 
-type    State = Int
-type    Token = String
-type    MoveName = String
-
-type Transition = M.Map (State, Token) State
+--        δ     :            Q   ×  Σ   → Q
+type Transition = Map.Map (State, Token) State
 
 data Automaton = Automaton
     { start         :: State
+    , alphabet      :: Set.Set Token
     , transitions   :: Transition
-    , finals        :: M.Map State [MoveName]
-    }
+    , finals        :: Map.Map State [MoveName]
+    } deriving (Show)

@@ -1,7 +1,5 @@
 module Parser.Grammar
-  ( Token
-  , MoveName
-  , Rule(..)
+  ( Rule(..)
   , Grammar(..)
   , parseGrammarFile
   ) where
@@ -9,11 +7,9 @@ module Parser.Grammar
 import System.IO
 import Data.Char (isSpace)
 import qualified Data.Set as Set
+import Utils.Types
 
 -- Data structures
-type Token = String
-type MoveName = String
-
 data Rule = Rule
     { tokens   :: [Token]
     , moveName :: MoveName
