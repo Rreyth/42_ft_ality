@@ -34,8 +34,8 @@ WHITE				:= \033[1;37m
 #=====================================RULES====================================#
 
 $(NAME): $(MAIN) $(HS)
-	@echo "$(BLUE)Compiling project...$(NOC)"
-	@$(GHC) -outputdir build -o $(NAME) $(MAIN)
+	@echo "$(BLUE)Compiling project...$(VIOLET)"
+	@$(GHC) -outputdir build -o $(NAME) $(MAIN) $(HS)
 	@echo "$(GREEN)Done$(NOC)"
 
 all : $(NAME)
