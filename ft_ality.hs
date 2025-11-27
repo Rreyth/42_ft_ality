@@ -1,10 +1,15 @@
 module Main where
 
 import System.Environment (getArgs)
-import Data.Char (toLower)
 import System.Exit (exitFailure, exitSuccess)
+import Data.Char (toLower)
+import qualified Data.Set as Set
+
 import Parser.Grammar
+import Utils.Types
 import Automaton.Build
+import Input.Keyboard
+import UI.Console
 
 main :: IO ()
 main = do
@@ -42,6 +47,8 @@ runProgram path = do
     putStrLn "\n=== Building automaton... ==="
     let automaton = buildAutomaton grammar
     print automaton
+    putStrLn "\n=== Key mappings ==="
+    let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
+    displayMapping keyMapping
     -- TODO
-    -- build mapping
     -- run

@@ -5,16 +5,15 @@ module Automaton.Build
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 
-import Utils.Types
-import qualified Parser.Grammar as G
+import qualified Utils.Types as T
 import Automaton.Types
 
-buildAutomaton :: G.Grammar -> Automaton
+buildAutomaton :: T.Grammar -> Automaton
 buildAutomaton grammar =
-    let rs = G.rules grammar
+    let rs = T.rules grammar
         (trans, finals, nextState) =
             foldl addRule (Map.empty, Map.empty, 1) rs
-        alpha = G.alphabet grammar
+        alpha = T.alphabet grammar
     in Automaton
         { start       = 0
         , alphabet    = alpha
@@ -24,22 +23,22 @@ buildAutomaton grammar =
 
 
 addRule
-    :: (Transition, Map.Map State [MoveName], State)
-    -> G.Rule
-    -> (Transition, Map.Map State [MoveName], State)
-addRule (trans, finals, nextState) (G.Rule toks name) =
-    let (trans', nextState', lastState) = insertTokens trans 0 toks nextState
+    :: (Transition, Map.Map T.State [T.MoveName], T.State)
+    -> T.Rule
+    -> (Transition, Map.Map T.State [T.MoveName], T.State)
+addRule (trans, finals, nextState) (T.Rule evts name) =
+    let (trans', nextState', lastState) = insertEvents trans 0 evts nextState
         finals' = Map.insertWith (++) lastState [name] finals
     in (trans', finals', nextState')
 
 
-insertTokens :: Transition -> State -> [Token] -> State -> (Transition, State, State)
-insertTokens trans current [] nextState = (trans, nextState, current)
-insertTokens trans current (t:ts) nextState =
-    case Map.lookup (current, t) trans of
+insertEvents :: Transition -> T.State -> [T.Event] -> T.State -> (Transition, T.State, T.State)
+insertEvents trans current [] nextState = (trans, nextState, current)
+insertEvents trans current (e:es) nextState =
+    case Map.lookup (current, e) trans of
         Just next ->
-            insertTokens trans next ts nextState
+            insertEvents trans next es nextState
         Nothing ->
             let newState = nextState
-                trans' = Map.insert (current, t) newState trans
-            in insertTokens trans' newState ts (nextState + 1)
+                trans' = Map.insert (current, e) newState trans
+            in insertEvents trans' newState es (nextState + 1)

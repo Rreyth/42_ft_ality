@@ -1,4 +1,12 @@
-down -> test1
-down, forward -> test2
-down, forward, down -> test3
-down, forward, down -> test4
+[keymap]
+D = s
+F = d
+[/keymap]
+
+[grammar]
+D -> test1
+D, F -> test2
+D, F, D -> test3
+D, F, D -> test4
+[BK+FP] -> test5
+[/grammar]

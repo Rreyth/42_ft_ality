@@ -1,104 +1,121 @@
-module Parser.Grammar
-  ( Rule(..)
-  , Grammar(..)
-  , parseGrammarFile
-  ) where
+module Parser.Grammar (parseGrammarFile) where
 
-import System.IO
-import Data.Char (isSpace)
-import qualified Data.Set as Set
 import Utils.Types
+import Data.Char (isSpace)
+import Data.List (isPrefixOf, nub, findIndex, tails)
+import qualified Data.Map as Map
+import qualified Data.Set as Set
 
--- Data structures
-data Rule = Rule
-    { tokens   :: [Token]
-    , moveName :: MoveName
-    } deriving (Show, Eq)
+type RawRule = ([String], MoveName)
 
-data Grammar = Grammar
-    { rules    :: [Rule]
-    , alphabet :: Set.Set Token
-    } deriving (Show, Eq)
-
--- Parsing
 parseGrammarFile :: FilePath -> IO Grammar
 parseGrammarFile path = do
-    handle <- openFile path ReadMode
-    rules <- loop handle []
-    hClose handle
-    let alphabet = extractAlphabet rules
-    return (Grammar rules alphabet)
+    content <- readFile path
+    let ls = lines content
+        (kmLines, ruleLines) = extractSections ls
+        keymap = parseKeymap kmLines
+        rawRules = map parseRuleLine (filter isRule ruleLines)
+        rules = map (uncurry parseEventRule) rawRules
+        alpha = Set.fromList $ nub [ i | Rule evts _ <- rules, i <- extractInputs evts ]
+    return Grammar { rules = rules, alphabet = alpha, keymap = keymap }
 
-loop :: Handle -> [Rule] -> IO [Rule]
-loop h acc = do
-    eof <- hIsEOF h
-    if eof
-        then return (reverse acc)
-        else do
-            line <- hGetLine h
-            case parseLine line of
-                Nothing -> loop h acc
-                Just rule -> do
-                    loop h (rule : acc)
+-- Sections
 
--- Parsing a single line
-parseLine :: String -> Maybe Rule
-parseLine rawLine =
-    let line = trim (stripComment rawLine)
-    in if null line
-        then Nothing
-        else case splitArrow line of
-            Just (lhs, rhs) ->
-                let toks = extractTokens lhs
-                    name = trim rhs
-                in if null toks || null name
-                    then Nothing
-                    else Just (Rule toks name)
-            Nothing -> Nothing
+extractSections :: [String] -> ([String], [String])
+extractSections ls =
+    let km = takeBetween "[keymap]" "[/keymap]" ls
+        rs = takeWhile (/= "[/grammar]") $ dropWhile (not . isRule) ls
+    in (km, rs)
 
--- Token extraction
-extractTokens :: String -> [Token]
-extractTokens lhs =
-    let parts = splitByComma lhs
-        cleaned = map trim parts
-    in filter (not . null) cleaned
+takeBetween :: String -> String -> [String] -> [String]
+takeBetween start end xs =
+    let afterStart = dropWhile (not . (== start)) xs
+    in case afterStart of
+        (_:rest) -> takeWhile (/= end) rest
+        _ -> []
 
--- Alphabet extraction
-extractAlphabet :: [Rule] -> Set.Set Token
-extractAlphabet rules =
-    Set.fromList (concatMap tokens rules)
+-- Keymap parsing
 
--- Utilities
-stripComment :: String -> String
-stripComment = takeWhile (/= '#')
+parseKeymap :: [String] -> Map.Map Input Key
+parseKeymap = Map.fromList . map parseKeymapLine . filter valid
+    where
+        valid l = not (null l) && '=' `elem` l
+        parseKeymapLine l =
+            let (k,v) = break (== '=') l
+            in (parseInput (trim k), head (trim (drop 1 v)))
+
+-- Rule parsing
+
+isRule :: String -> Bool
+isRule l =
+    case splitOnArrow l of
+        Just (lhs, rhs) ->
+            not (null (words lhs)) && not (null (trim rhs))
+        Nothing -> False
+
+splitOnArrow :: String -> Maybe (String, String)
+splitOnArrow s =
+    let (lhs, rest) = breakSubstring "->" s
+    in if "->" `isPrefixOf` rest
+        then Just (lhs, drop 2 rest)
+        else Nothing
+
+breakSubstring :: String -> String -> (String, String)
+breakSubstring pat str =
+    case findIndex (isPrefixOf pat) (tails str) of
+        Just idx -> splitAt idx str
+        Nothing  -> (str, "")
+
+parseRuleLine :: String -> RawRule
+parseRuleLine l =
+    case splitOnArrow l of
+        Just (lhs, rhs) ->
+            let tokens = map trim (split ',' (trim lhs))
+                name = trim rhs
+            in (tokens, name)
+        Nothing -> error $ "Invalid rule line: " ++ l
+
+parseEventRule :: [String] -> MoveName -> Rule
+parseEventRule tokens name =
+    let evts = map parseEvent tokens
+    in Rule evts name
+
+-- Event / Input parsing
+
+parseEvent :: String -> Event
+parseEvent s
+    | "[Hold " `isPrefixOf` s = Hold (parseInput (init (drop 6 s)))
+    | "[" `isPrefixOf` s && '+' `elem` s = Combo (map parseInput (split '+' (stripBrackets s)))
+    | "[" `isPrefixOf` s = Press (parseInput (stripBrackets s))
+    | otherwise = Press (parseInput s)
+
+parseInput :: String -> Input
+parseInput s = case trim s of
+    "U"  -> Dir U;  "D"  -> Dir D;  "F"  -> Dir F;  "B"  -> Dir B
+    "UF" -> Dir UF; "UB" -> Dir UB; "DF" -> Dir DF; "DB" -> Dir DB
+    "FP" -> Btn FP; "FK" -> Btn FK; "BP" -> Btn BP; "BK" -> Btn BK
+    "BL" -> Btn BL; "TH" -> Btn TH; "FS" -> Btn FS; "KA" -> Btn KA
+    _    -> error ("Unknown input: |" ++ s ++ "|")
+
+extractInputs :: [Event] -> [Input]
+extractInputs = concatMap go
+    where
+        go (Press i) = [i]
+        go (Hold i) = [i]
+        go (Combo is) = is
+
+-- Utils
+
+stripBrackets :: String -> String
+stripBrackets s = init (tail s)
+
+split :: Char -> String -> [String]
+split _ "" = []
+split c s =
+    let (x, rest) = break (== c) s
+    in x : case rest of
+        [] -> []
+        (_:xs) -> split c xs
 
 trim :: String -> String
-trim = f . f
-    where f = reverse . dropWhile isSpace
-
-splitArrow :: String -> Maybe (String, String)
-splitArrow str =
-    case breakSubstring "->" str of
-        Just (a,b) -> Just (a, drop 2 b)
-        Nothing    -> Nothing
-
-splitByComma :: String -> [String]
-splitByComma [] = [""]
-splitByComma (',':xs) = "" : splitByComma xs
-splitByComma (x:xs) =
-    let (y:ys) = splitByComma xs
-    in (x:y) : ys
-
--- simple substring search
-breakSubstring :: String -> String -> Maybe (String, String)
-breakSubstring pat str = go "" str
-    where
-        go _ [] = Nothing
-        go acc s@(x:xs)
-            | pat `prefixOf` s = Just (reverse acc, s)
-            | otherwise = go (x:acc) xs
-
-prefixOf :: String -> String -> Bool
-prefixOf [] _ = True
-prefixOf _ [] = False
-prefixOf (p:ps) (x:xs) = p == x && prefixOf ps xs
+trim = f . f where f = reverse . dropWhile isSpace

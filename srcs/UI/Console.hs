@@ -1,7 +1,15 @@
-module UI.Console (displayMapping, displayMove) where
+module UI.Console
+    ( displayMapping
+    ) where
 
-displayMapping :: [(String, String)] -> IO ()
-displayMapping = mapM_ (\(k,t) -> putStrLn (k ++ " -> " ++ t))
+import qualified Data.Map as Map
+import Input.Keyboard
+import Utils.Types
 
-displayMove :: String -> IO ()
-displayMove move = putStrLn (move ++ " !!")
+displayMapping :: KeyMapping -> IO ()
+displayMapping keymap = do
+        putStrLn "Key mappings:"
+        mapM_ printOne (Map.toList keymap)
+    where
+        printOne (k, input) =
+            putStrLn (k : " -> " ++ show input)
