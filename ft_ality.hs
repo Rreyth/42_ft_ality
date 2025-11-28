@@ -39,15 +39,7 @@ printHelp = do
 runProgram :: FilePath -> IO ()
 runProgram path = do
     grammar <- parseGrammarFile path
-    putStrLn "=== Parsed Rules ==="
-    mapM_ print (rules grammar)
-    putStrLn ""
-    putStrLn "=== Alphabet ==="
-    mapM_ print (alphabet grammar)
-    putStrLn "\n=== Building automaton... ==="
     let automaton = buildAutomaton grammar
-    print automaton
-    putStrLn "\n=== Key mappings ==="
     let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
     displayMapping keyMapping
     -- TODO

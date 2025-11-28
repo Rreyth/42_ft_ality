@@ -5,6 +5,7 @@ import Data.Char (isSpace)
 import Data.List (isPrefixOf, nub, findIndex, tails)
 import qualified Data.Map as Map
 import qualified Data.Set as Set
+import Data.Either (partitionEithers)
 
 type RawRule = ([String], MoveName)
 
@@ -13,10 +14,20 @@ parseGrammarFile path = do
     content <- readFile path
     let ls = lines content
         (kmLines, ruleLines) = extractSections ls
-        keymap = parseKeymap kmLines
+
+        parsedKeymap = map parseKeymapLine (filter validKeymapLine kmLines)
+        (keymapErrors, keymapPairs) = partitionEithers parsedKeymap
+        keymap = Map.fromList keymapPairs
+
         rawRules = map parseRuleLine (filter isRule ruleLines)
-        rules = map (uncurry parseEventRule) rawRules
+        parsedRules = map (uncurry parseEventRule) rawRules
+        (ruleErrors, rules) = partitionEithers parsedRules
+
         alpha = Set.fromList $ nub [ i | Rule evts _ <- rules, i <- extractInputs evts ]
+
+    mapM_ (putStrLn . ("[Keymap error] " ++)) keymapErrors
+    mapM_ (putStrLn . ("[Rule error] " ++)) ruleErrors
+
     return Grammar { rules = rules, alphabet = alpha, keymap = keymap }
 
 -- Sections
@@ -36,13 +47,19 @@ takeBetween start end xs =
 
 -- Keymap parsing
 
-parseKeymap :: [String] -> Map.Map Input Key
-parseKeymap = Map.fromList . map parseKeymapLine . filter valid
-    where
-        valid l = not (null l) && '=' `elem` l
-        parseKeymapLine l =
-            let (k,v) = break (== '=') l
-            in (parseInput (trim k), head (trim (drop 1 v)))
+validKeymapLine :: String -> Bool
+validKeymapLine l = not (null l) && '=' `elem` l
+
+parseKeymapLine :: String -> Either String (Input, Key)
+parseKeymapLine l =
+    let (k, v) = break (== '=') l
+        keyStr = trim (drop 1 v)
+    in case parseInput (trim k) of
+        Just inp ->
+            if not (null keyStr)
+                then Right (inp, head keyStr)
+                else Left $ "No key assigned for input: " ++ k
+        Nothing -> Left $ "Unknown input in keymap: " ++ k
 
 -- Rule parsing
 
@@ -73,29 +90,35 @@ parseRuleLine l =
             let tokens = map trim (split ',' (trim lhs))
                 name = trim rhs
             in (tokens, name)
-        Nothing -> error $ "Invalid rule line: " ++ l
+        Nothing -> ([], "")
 
-parseEventRule :: [String] -> MoveName -> Rule
+parseEventRule :: [String] -> MoveName -> Either String Rule
 parseEventRule tokens name =
-    let evts = map parseEvent tokens
-    in Rule evts name
+    case mapM parseEvent tokens of
+        Just evts -> Right $ Rule evts name
+        Nothing   -> Left $ "Invalid inputs in rule: " ++ unwords tokens
 
 -- Event / Input parsing
 
-parseEvent :: String -> Event
+parseEvent :: String -> Maybe Event
 parseEvent s
-    | "[Hold " `isPrefixOf` s = Hold (parseInput (init (drop 6 s)))
-    | "[" `isPrefixOf` s && '+' `elem` s = Combo (map parseInput (split '+' (stripBrackets s)))
-    | "[" `isPrefixOf` s = Press (parseInput (stripBrackets s))
-    | otherwise = Press (parseInput s)
+    | "[Hold " `isPrefixOf` s =
+        case parseInput (init (drop 6 s)) of
+            Just i -> Just (Hold i)
+            Nothing -> Nothing
+    | "[" `isPrefixOf` s && '+' `elem` s =
+        let inputs = mapM parseInput (split '+' (stripBrackets s))
+        in Combo <$> inputs
+    | "[" `isPrefixOf` s = Press <$> parseInput (stripBrackets s)
+    | otherwise = Press <$> parseInput s
 
-parseInput :: String -> Input
+parseInput :: String -> Maybe Input
 parseInput s = case trim s of
-    "U"  -> Dir U;  "D"  -> Dir D;  "F"  -> Dir F;  "B"  -> Dir B
-    "UF" -> Dir UF; "UB" -> Dir UB; "DF" -> Dir DF; "DB" -> Dir DB
-    "FP" -> Btn FP; "FK" -> Btn FK; "BP" -> Btn BP; "BK" -> Btn BK
-    "BL" -> Btn BL; "TH" -> Btn TH; "FS" -> Btn FS; "KA" -> Btn KA
-    _    -> error ("Unknown input: |" ++ s ++ "|")
+    "U"  -> Just (Dir U);  "D"  -> Just (Dir D);  "F"  -> Just (Dir F);  "B"  -> Just (Dir B)
+    "UF" -> Just (Dir UF); "UB" -> Just (Dir UB); "DF" -> Just (Dir DF); "DB" -> Just (Dir DB)
+    "FP" -> Just (Btn FP); "FK" -> Just (Btn FK); "BP" -> Just (Btn BP); "BK" -> Just (Btn BK)
+    "BL" -> Just (Btn BL); "TH" -> Just (Btn TH); "FS" -> Just (Btn FS); "KA" -> Just (Btn KA)
+    _    -> Nothing
 
 extractInputs :: [Event] -> [Input]
 extractInputs = concatMap go
