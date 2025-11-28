@@ -9,7 +9,7 @@ import Parser.Grammar
 import Utils.Types
 import Automaton.Build
 import Input.Keyboard
-import UI.Console
+import UI.Console (displayMapping, runConsole)
 
 main :: IO ()
 main = do
@@ -42,5 +42,7 @@ runProgram path = do
     let automaton = buildAutomaton grammar
     let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
     displayMapping keyMapping
+    -- TEST
+    runConsole automaton keyMapping
     -- TODO
     -- run
