@@ -10,6 +10,7 @@ import Utils.Types
 import Automaton.Build
 import Input.Keyboard
 import UI.Console (displayMapping, runConsole)
+import UI.Graphical (runSDL)
 
 main :: IO ()
 main = do
@@ -43,6 +44,7 @@ runProgram path = do
     let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
     displayMapping keyMapping
     -- TEST
-    runConsole automaton keyMapping
+--    runConsole automaton keyMapping
     -- TODO
     -- run
+    runSDL automaton keyMapping
