@@ -3,6 +3,11 @@ MAKEFLAGS			:= --no-print-directory
 
 #=================================COMPILATION==================================#
 GHC					:= ghc
+GHCFLAGS			:=	-Wall -O2 \
+						-package containers \
+						-package sdl2 \
+						-I$(HOME)/.local/include \
+						-L$(HOME)/.local/lib -lSDL2
 
 #=====================================NAME=====================================#
 NAME				:= ft_ality
@@ -35,7 +40,7 @@ WHITE				:= \033[1;37m
 
 $(NAME): $(MAIN) $(HS)
 	@echo "$(BLUE)Compiling project...$(VIOLET)"
-	@$(GHC) -outputdir build -o $(NAME) $(MAIN) $(HS)
+	@$(GHC) $(GHCFLAGS) -outputdir build -o $(NAME) $(MAIN) $(HS)
 	@echo "$(GREEN)Done$(NOC)"
 
 all : $(NAME)
