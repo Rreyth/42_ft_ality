@@ -4,6 +4,8 @@ import System.Environment (getArgs)
 import System.Exit (exitFailure, exitSuccess)
 import Data.Char (toLower)
 import qualified Data.Set as Set
+import Control.Exception (try, IOException)
+import System.IO (hPutStrLn, stderr)
 
 import Parser.Grammar
 import Utils.Types
@@ -39,12 +41,15 @@ printHelp = do
 
 runProgram :: FilePath -> IO ()
 runProgram path = do
-    grammar <- parseGrammarFile path
-    let automaton = buildAutomaton grammar
-    let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
-    displayMapping keyMapping
-    -- TEST
---    runConsole automaton keyMapping
-    -- TODO
-    -- run
-    runSDL automaton keyMapping
+    result <- try (parseGrammarFile path) :: IO (Either IOException Grammar)
+
+    case result of
+        Left _ -> do
+            hPutStrLn stderr $ "Error: could not read grammar file \"" ++ path ++ "\""
+            exitFailure
+
+        Right grammar -> do
+            let automaton = buildAutomaton grammar
+            let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
+            displayMapping keyMapping
+            runSDL automaton keyMapping
