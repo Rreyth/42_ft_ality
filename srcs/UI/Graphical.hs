@@ -84,37 +84,85 @@ emptyState = KeyState Set.empty Set.empty
 
 extractEvents :: SDLKeyMapping -> KeyState -> [Event]
 extractEvents sdlmap (KeyState prev curr) =
-    let pressesSC = curr `Set.difference` prev
-        holdsSC   = curr `Set.intersection` prev
+    let prevInputs  = inputsFromScancodes sdlmap prev
+        currInputs  = inputsFromScancodes sdlmap curr
 
-        pressInputs = mapMaybe (lookupInputSDL sdlmap) (Set.toList pressesSC)
-        holdInputs  = mapMaybe (lookupInputSDL sdlmap) (Set.toList holdsSC)
+        newInputs   = currInputs `Set.difference` prevInputs
+        heldInputs  = currInputs `Set.intersection` prevInputs
 
-    in case pressInputs of
-        ins | length ins >= 2 -> [Combo ins]
-        [i] -> [Press i] ++ map Hold holdInputs
-        []  -> map Hold holdInputs
-        (_:_:_) -> map Hold holdInputs
+        newList     = Set.toList newInputs
+        heldList    = Set.toList heldInputs
+
+    in case newList of
+        []  -> map Hold heldList
+        [i] -> Press i : map Hold heldList
+        _   -> Combo newList : map Hold heldList
+
+
+inputsFromScancodes :: SDLKeyMapping -> Set SDL.Scancode -> Set Input
+inputsFromScancodes sdlmap scancodes =
+    let inputs = mapMaybe (`lookupInputSDL` sdlmap) (Set.toList scancodes)
+        (dirs, btns) = partitionInputs inputs
+        mDir = computeDirection dirs
+        dirInputs = maybe Set.empty (Set.singleton . Dir) mDir
+        btnInputs = Set.fromList (map Btn btns)
+    in dirInputs `Set.union` btnInputs
+
+
+partitionInputs :: [Input] -> ([Direction], [Button])
+partitionInputs =
+        foldr set ([], [])
+    where
+        step (Dir d) (ds, bs) = (d : ds, bs)
+        step (Btn b) (ds, bs) = (ds, b : bs)
+
+
+computeDirection :: [Direction] -> Maybe Direction
+computeDirection dirs =
+    let u = U `elem` dirs
+        d = D `elem` dirs
+        f = F `elem` dirs
+        b = B `elem` dirs
+
+        vert = case (u, d) of
+            (True, False)   -> Just U
+            (False, True)   -> Just D
+            _               -> Nothing
+
+        hori = case (f, b) of
+            (True, False)   -> Just F
+            (False, True)   -> Just B
+            _               -> Nothing
+
+    in case (vert, hori) of
+        (Just U, Just F)    -> Just UF
+        (Just U, Just B)    -> Just UB
+        (Just D, Just F)    -> Just DF
+        (Just D, Just B)    -> Just DB
+        (Just v, Nothing)   -> Just v
+        (Nothing, Just h)   -> Just h
+        _                   -> Nothing
+
 
 
 -- Poll SDL keyboard state
 
-pollKeyState :: KeyState -> IO (KeyState, [SDL.Event])
-pollKeyState ks = do
+pollKeyState :: [SDL.Scancode] -> KeyState -> IO (KeyState, [SDL.Event])
+pollKeyState interesting ks = do
     events <- SDL.pollEvents
---    keyboard <- SDL.getKeyboardState
---    let pressed = Set.fromList
---            [ sc
---            | (sc, True) <- Map.toList keyboard
---            ]
+    keyboard <- SDL.getKeyboardState
     let pressed = Set.fromList
-            [ SDL.keysymScancode keysym
-            | SDL.Event _ (SDL.KeyboardEvent (SDL.KeyboardEventData _ SDL.Pressed _ keysym))
-                <- events
+            [ sc
+            | sc <- interesting
+            , keyboard sc
             ]
-    return ( ks { ksPrev = ksCurr ks, ksCurr = pressed }
-           , events
-           )
+
+    let ks' = KeyState
+                { ksPrev = ksCurr ks
+                , ksCurr = pressed
+                }
+
+    return (ks', events)
 
 
 -- System keys (ESC, F1)
@@ -161,7 +209,7 @@ loop :: SDL.Renderer -> Automaton -> SDLKeyMapping ->
         Runtime -> KeyState -> Bool -> IORef [Event] -> IO ()
 loop rnd autom sdlmap rt ks debug lastSeqRef = do
 
-    (ks', rawEvents) <- pollKeyState ks
+    (ks', rawEvents) <- pollKeyState (Map.keys sdlmap) ks
 
     if isEscPressed rawEvents
     then return ()
