@@ -6,6 +6,8 @@ import Data.List (isPrefixOf, nub, findIndex, tails)
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 import Data.Either (partitionEithers)
+import System.Exit (exitFailure)
+import Control.Monad (when)
 
 type RawRule = ([String], MoveName)
 
@@ -27,6 +29,11 @@ parseGrammarFile path = do
 
     mapM_ (putStrLn . ("[Keymap error] " ++)) keymapErrors
     mapM_ (putStrLn . ("[Rule error] " ++)) ruleErrors
+
+    -- at least one rule required
+    when (null rules) $ do
+        putStrLn "Error: no valid rule found in grammar file."
+        exitFailure
 
     return Grammar { rules = rules, alphabet = alpha, keymap = keymap }
 
@@ -115,7 +122,7 @@ parseEvent s
 parseInput :: String -> Maybe Input
 parseInput s = case trim s of
     "U"  -> Just (Dir U);  "D"  -> Just (Dir D);  "F"  -> Just (Dir F);  "B"  -> Just (Dir B)
-    "UF" -> Just (Dir UF); "UB" -> Just (Dir UB); "DF" -> Just (Dir DF); "DB" -> Just (Dir DB)
+    "UF" -> Just (Dir UF); "UB" -> Just (Dir UB); "DF" -> Just (Dir DF); "DB" -> Just (Dir DB) -- TODO: REMOVE ?
     "FP" -> Just (Btn FP); "FK" -> Just (Btn FK); "BP" -> Just (Btn BP); "BK" -> Just (Btn BK)
     "BL" -> Just (Btn BL); "TH" -> Just (Btn TH); "FS" -> Just (Btn FS); "KA" -> Just (Btn KA)
     _    -> Nothing
