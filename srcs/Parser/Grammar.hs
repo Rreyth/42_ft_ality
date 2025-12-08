@@ -2,7 +2,7 @@ module Parser.Grammar (parseGrammarFile) where
 
 import Utils.Types
 import Data.Char (isSpace)
-import Data.List (isPrefixOf, nub, findIndex, tails)
+import Data.List (isPrefixOf, nub, findIndex, tails, sort)
 import qualified Data.Map as Map
 import qualified Data.Set as Set
 import Data.Either (partitionEithers)
@@ -115,7 +115,7 @@ parseEvent s
             Nothing -> Nothing
     | "[" `isPrefixOf` s && '+' `elem` s =
         let inputs = mapM parseInput (split '+' (stripBrackets s))
-        in Combo <$> inputs
+        in Combo . sort <$> inputs
     | "[" `isPrefixOf` s = Press <$> parseInput (stripBrackets s)
     | otherwise = Press <$> parseInput s
 
