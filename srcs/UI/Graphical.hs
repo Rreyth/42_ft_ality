@@ -14,6 +14,7 @@ import Control.Concurrent (threadDelay)
 import Control.Monad (when)
 import Data.IORef
 import Data.Char (toLower)
+import Data.Word (Word32)
 
 import Automaton.Run
 import Automaton.Types
@@ -151,18 +152,31 @@ pollKeyState :: [SDL.Scancode] -> KeyState -> IO (KeyState, [SDL.Event])
 pollKeyState interesting ks = do
     events <- SDL.pollEvents
     keyboard <- SDL.getKeyboardState
-    let pressed = Set.fromList
+    let basePressed = Set.fromList
             [ sc
             | sc <- interesting
             , keyboard sc
             ]
 
-    let ks' = KeyState
+        lostFocus = any isFocusLostEvent events
+
+        pressed =
+            if lostFocus
+                then Set.empty
+                else basePressed
+
+        ks' = KeyState
                 { ksPrev = ksCurr ks
                 , ksCurr = pressed
                 }
 
     return (ks', events)
+
+-- Focus loss detection
+
+isFocusLostEvent :: SDL.Event -> Bool
+isFocusLostEvent (SDL.Event _ (SDL.WindowLostKeyboardFocusEvent _)) = True
+isFocusLostEvent _                                                  = False
 
 
 -- System keys (ESC, F1)
@@ -182,6 +196,17 @@ isF1Pressed events =
         isF1 (SDL.Event _ (SDL.KeyboardEvent (SDL.KeyboardEventData _ SDL.Pressed _ keysym))) =
             SDL.keysymScancode keysym == SDL.ScancodeF1
         isF1 _ = False
+
+
+-- quit using cross
+
+hasQuitEvent :: [SDL.Event] -> Bool
+hasQuitEvent =
+        any isQuit
+    where
+        isQuit (SDL.Event _ SDL.QuitEvent)              = True
+        isQuit (SDL.Event _ (SDL.WindowClosedEvent _))  = True
+        isQuit _                                        = False
 
 
 -- SDL Run
@@ -208,10 +233,13 @@ runSDL autom km = do
 loop :: SDL.Renderer -> Automaton -> SDLKeyMapping ->
         Runtime -> KeyState -> Bool -> IORef [Event] -> IO ()
 loop rnd autom sdlmap rt ks debug lastSeqRef = do
+    startTicks <- SDL.ticks
 
     (ks', rawEvents) <- pollKeyState (Map.keys sdlmap) ks
 
-    if isEscPressed rawEvents
+    let wantQuit = isEscPressed rawEvents || hasQuitEvent rawEvents
+
+    if wantQuit
     then return ()
     else do
         let debug' = if isF1Pressed rawEvents then not debug else debug
@@ -222,7 +250,12 @@ loop rnd autom sdlmap rt ks debug lastSeqRef = do
 
         renderConsole rnd rt' moves debug' lastSeqRef
 
-        threadDelay 40000
+        -- frame pacing
+        endTicks <- SDL.ticks
+        let frameMs     = endTicks - startTicks
+            targetMS    = 40 :: Word32 -- 40 MS ± = 25 fps
+        when (frameMs < targetMS) $
+            threadDelay (fromIntegral ((targetMS - frameMs) * 1000))
 
         loop rnd autom sdlmap rt' ks' debug' lastSeqRef
 
