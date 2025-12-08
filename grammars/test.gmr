@@ -1,6 +1,8 @@
 [keymap]
 D = s
 F = d
+BN = p
+UF = o
 [/keymap]
 
 [grammar]
@@ -9,4 +11,5 @@ D, F -> test2
 D, F, D -> test3
 D, F, D -> test4
 [BK+FP] -> test5
+[MN] -> ui
 [/grammar]

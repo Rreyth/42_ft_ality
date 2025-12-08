@@ -94,6 +94,7 @@ extractEvents sdlmap (KeyState prev curr) =
         ins | length ins >= 2 -> [Combo ins]
         [i] -> [Press i] ++ map Hold holdInputs
         []  -> map Hold holdInputs
+        (_:_:_) -> map Hold holdInputs
 
 
 -- Poll SDL keyboard state
@@ -181,7 +182,7 @@ loop rnd autom sdlmap rt ks debug lastSeqRef = do
 -- Apply events to the automaton
 
 feedEvents :: Automaton -> Runtime -> [Event] -> Bool -> IO (Runtime, [MoveName])
-feedEvents autom rt [] _ = return (rt, [])
+feedEvents _ rt [] _ = return (rt, [])
 feedEvents autom rt (e:es) debug = do
     let (rt', moves, resetInfo) = stepEvent autom rt e
 

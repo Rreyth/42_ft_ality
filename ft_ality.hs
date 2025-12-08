@@ -3,7 +3,6 @@ module Main where
 import System.Environment (getArgs)
 import System.Exit (exitFailure, exitSuccess)
 import Data.Char (toLower)
-import qualified Data.Set as Set
 import Control.Exception (try, IOException)
 import System.IO (hPutStrLn, stderr)
 
@@ -11,7 +10,7 @@ import Parser.Grammar
 import Utils.Types
 import Automaton.Build
 import Input.Keyboard
-import UI.Console (displayMapping, runConsole)
+import UI.Console (displayMapping)
 import UI.Graphical (runSDL)
 
 main :: IO ()

@@ -3,7 +3,6 @@ module Automaton.Build
     ) where
 
 import qualified Data.Map as Map
-import qualified Data.Set as Set
 
 import qualified Utils.Types as T
 import Automaton.Types
@@ -11,7 +10,7 @@ import Automaton.Types
 buildAutomaton :: T.Grammar -> Automaton
 buildAutomaton grammar =
     let rs = T.rules grammar
-        (trans, finals, nextState) =
+        (trans, finals, _) =
             foldl addRule (Map.empty, Map.empty, 1) rs
         alpha = T.alphabet grammar
     in Automaton
