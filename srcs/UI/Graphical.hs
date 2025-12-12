@@ -72,56 +72,64 @@ lookupInputSDL mp sc = Map.lookup sc mp
 
 
 -- Keyboard State (for Press/Hold detection)
+data LogicalInput
+    = LNone
+    | LSimple Input
+    | LCombo [Input]
+    deriving (Eq, Show)
 
 data KeyState = KeyState
-    { ksPrev    :: Set SDL.Scancode
-    , ksCurr    :: Set SDL.Scancode
-    , ksInput   :: Maybe Input
+    { ksPrevSc  :: Set SDL.Scancode
+    , ksCurrSc  :: Set SDL.Scancode
+    , ksLogical :: LogicalInput
     , ksFrames  :: Int
     }
 
 emptyState :: KeyState
-emptyState = KeyState Set.empty Set.empty Nothing 0
+emptyState = KeyState Set.empty Set.empty LNone 0
 
 
 -- Extract Events (Press, Hold, Combo)
 
 extractEvents :: SDLKeyMapping -> KeyState -> (KeyState, [Event])
-extractEvents sdlmap ks@(KeyState _ curr oldInput oldFrames) =
-    let currInputsSet   = inputsFromScancodes sdlmap curr
-        baseInputs      = Set.toList currInputsSet
+extractEvents sdlmap ks =
+    let currInputsSet   = inputsFromScancodes sdlmap (ksCurrSc ks)
+        inputs          = Set.toList currInputsSet
 
-        prevInputs =
-            case oldInput of
-                Nothing -> Set.empty
-                Just i  -> Set.singleton i
+        newLogical =
+            case inputs of
+                []  -> LNone
+                [i] -> LSimple i
+                xs  -> LCombo (sort xs)
 
-        currSet = Set.fromList baseInputs
-        newSet  = currSet `Set.difference` prevInputs
-        newList = Set.toList newSet
+        oldLogical = ksLogical ks
+        sameLogical = newLogical == oldLogical
 
         holdDelay = 4
     in
-        case newList of
-            [] ->
-                let same = currSet == prevInputs
-                    frames' = if same then oldFrames + 1 else 0
-                    ks' = ks { ksInput  = if null baseInputs then Nothing else Just (head baseInputs)
-                             , ksFrames = frames'
-                             }
+        case (sameLogical, newLogical) of
+            (True, LSimple i) ->
+                let frames' = ksFrames ks + 1
+                    ks' = ks { ksLogical = newLogical, ksFrames = frames' }
                 in
-                    if frames' >= holdDelay && not (null baseInputs)
-                    then (ks', [Hold (head baseInputs)])
-                    else (ks', [])
+                    if frames' >= holdDelay
+                        then (ks', [Hold i])
+                        else (ks', [])
 
-            [i] ->
-                let ks' = ks { ksInput = Just i, ksFrames = 0 }
-                in (ks', [Press i])
+            (True, _) ->
+                let ks' = ks { ksLogical = newLogical }
+                in (ks', [])
 
-            xs ->
-                let sorted = sort xs
-                    ks' = ks { ksInput = Just (head sorted), ksFrames = 0 }
-                in (ks', [Combo sorted])
+            (False, _) ->
+                let
+                    ks' = ks { ksLogical = newLogical, ksFrames = 0 }
+                    ev =
+                        case newLogical of
+                            LNone       -> []
+                            LSimple i   -> [Press i]
+                            LCombo xs   -> [Combo xs]
+                in
+                    (ks', ev)
 
 
 inputsFromScancodes :: SDLKeyMapping -> Set SDL.Scancode -> Set Input
@@ -190,9 +198,9 @@ pollKeyState interesting ks = do
                 else basePressed
 
         ks' = KeyState
-                { ksPrev    = ksCurr ks
-                , ksCurr    = pressed
-                , ksInput   = ksInput ks
+                { ksPrevSc  = ksCurrSc ks
+                , ksCurrSc  = pressed
+                , ksLogical = ksLogical ks
                 , ksFrames  = ksFrames ks
                 }
 
