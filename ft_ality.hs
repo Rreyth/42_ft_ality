@@ -16,25 +16,36 @@ import UI.Graphical (runSDL)
 main :: IO ()
 main = do
     args <- getArgs
-    let loweredArgs = map (map toLower) args
-        wantsHelp = any (\a -> a == "-h" || a == "--help") loweredArgs
-    if wantsHelp
-        then do
-            printHelp
-        else case args of
-            [grammarPath] -> runProgram grammarPath
-            _ -> do
-                putStrLn "Usage: ./ft_ality [-h|--help] <grammar file>"
-                exitFailure
+    let lowered = map (map toLower) args
+
+    case lowered of
+        ["-h"]      -> printHelp
+        ["--help"]  -> printHelp
+        [path]      -> runProgram path
+        []          -> cliError "No grammar file provided."
+        _           -> cliError "Too many arguments provided."
+
+
+cliError :: String -> IO ()
+cliError msg = do
+    hPutStrLn stderr ("Error: " ++ msg)
+    putStrLn ""
+    printUsage
+    exitFailure
+
+
+printUsage :: IO ()
+printUsage =
+    putStrLn "Usage: ./ft_ality [-h|--help] <grammar file>"
+
 
 printHelp :: IO ()
 printHelp = do
-    putStrLn "Usage:"
-    putStrLn "  ./ft_ality [-h|--help] <grammar file>"
+    printUsage
     putStrLn ""
-    putStrLn "positional arguments:"
+    putStrLn "Arguments:"
     putStrLn "\tgrammar file\tmove set rules for the automaton."
-    putStrLn "optional arguments:"
+    putStrLn "Options:"
     putStrLn "\t-h, --help\tshow this help message and exit."
     exitSuccess
 
@@ -49,6 +60,7 @@ runProgram path = do
 
         Right grammar -> do
             let automaton = buildAutomaton grammar
-            let keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
+                keyMapping = buildKeyMapping (alphabet grammar) (keymap grammar)
+
             displayMapping keyMapping
             runSDL automaton keyMapping
