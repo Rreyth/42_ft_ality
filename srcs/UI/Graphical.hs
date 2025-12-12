@@ -22,6 +22,7 @@ import Automaton.Types
 import Utils.Types
 import Utils.Helpers
 import Input.Keyboard
+import Debug.Debug (debugStep)
 
 
 -- SDL Key Mapping : Scancode → Input
@@ -280,9 +281,9 @@ loop rnd autom sdlmap rt ks debug lastSeqRef = do
 
         let (ks'', events) = extractEvents sdlmap ks'
 
-        (rt', moves) <- feedEvents autom rt events debug'
+        (rt', moves, didRestart) <- feedEvents autom rt events debug'
 
-        renderConsole rnd rt' moves debug' lastSeqRef
+        renderConsole rnd rt' moves didRestart lastSeqRef
 
         -- frame pacing
         endTicks <- SDL.ticks
@@ -296,36 +297,34 @@ loop rnd autom sdlmap rt ks debug lastSeqRef = do
 
 -- Apply events to the automaton
 
-feedEvents :: Automaton -> Runtime -> [Event] -> Bool -> IO (Runtime, [MoveName])
-feedEvents _ rt [] _ = return (rt, [])
+feedEvents :: Automaton -> Runtime -> [Event] -> Bool -> IO (Runtime, [MoveName], Bool)
+feedEvents _ rt [] _ = return (rt, [], False)
 feedEvents autom rt (e:es) debug = do
     let (rt', moves, resetInfo) = stepEvent autom rt e
 
-    case resetInfo of
-        NoReset -> pure ()
-        ResetRestarted ev   -> putStrLn $ "Reset: new sequence start with " ++ prettyEvent ev
-        ResetIgnored ev     -> putStrLn $ "Reset: ignored input " ++ prettyEvent ev
+    when debug $
+        debugStep rt e rt' moves resetInfo
 
-    when debug (putStrLn ("DEBUG: " ++ show resetInfo))
-    (rtFinal, more) <- feedEvents autom rt' es debug
-    return (rtFinal, moves ++ more)
+    let didRestart =
+            case resetInfo of
+                ResetRestarted _    -> True
+                _                   -> False
+
+    (rtFinal, more, restarts) <- feedEvents autom rt' es debug
+    return (rtFinal, moves ++ more, didRestart || restarts)
 
 
 -- Console output -- TODO replace with bonus
 
 renderConsole :: SDL.Renderer -> Runtime -> [MoveName] -> Bool -> IORef [Event] -> IO ()
-renderConsole _ rt moves _ lastSeqRef = do
+renderConsole _ rt moves didRestart lastSeqRef = do
 
     let seqNow = rtSeq rt
-        forceSeq =
-            case moves of
-                ("Reset":_) -> True
-                _           -> False
 
     seqPrev <- readIORef lastSeqRef
 
     let shouldPrintSeq =
-            (not (null seqNow) && seqNow /= seqPrev) || forceSeq
+            didRestart || (not (null seqNow) && seqNow /= seqPrev)
 
     when shouldPrintSeq $ do
         putStrLn ("Seq: " ++ prettySequence seqNow)

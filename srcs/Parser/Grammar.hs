@@ -122,7 +122,7 @@ parseEvent s
 parseInput :: String -> Maybe Input
 parseInput s = case trim s of
     "U"  -> Just (Dir U);  "D"  -> Just (Dir D);  "F"  -> Just (Dir F);  "B"  -> Just (Dir B)
-    "UF" -> Just (Dir UF); "UB" -> Just (Dir UB); "DF" -> Just (Dir DF); "DB" -> Just (Dir DB) -- TODO: REMOVE ?
+    "UF" -> Just (Dir UF); "UB" -> Just (Dir UB); "DF" -> Just (Dir DF); "DB" -> Just (Dir DB)
     "FP" -> Just (Btn FP); "FK" -> Just (Btn FK); "BP" -> Just (Btn BP); "BK" -> Just (Btn BK)
     "BL" -> Just (Btn BL); "TH" -> Just (Btn TH); "FS" -> Just (Btn FS); "KA" -> Just (Btn KA)
     _    -> Nothing

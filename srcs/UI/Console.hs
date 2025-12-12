@@ -35,7 +35,7 @@ runConsole autom keymap = do
         loop rt = do
             c <- getChar
             if c == '\n' then loop rt
-            else if c == '\ESC' then do -- TODO -> test on linux
+            else if c == '\ESC' then do
                 putStrLn "\nExit."
             else
                 case Map.lookup c keymap of
