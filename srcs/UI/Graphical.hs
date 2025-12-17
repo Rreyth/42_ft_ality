@@ -29,7 +29,8 @@ import Automaton.Types
 import Utils.Types
 import Utils.Helpers
 import Input.Keyboard
-import Debug.Debug (debugStep, debugLines)
+import Debug.Debug (debugLines)
+import UI.Console (renderConsole)
 
 
 -- SDL Key Mapping : Scancode → Input
@@ -356,26 +357,6 @@ feedEvents autom rt (e:es) debug = do
 
     (rtFinal, moreMoves, moreRestart, moreDbg) <- feedEvents autom rt' es debug
     return (rtFinal, moves ++ moreMoves, didRestart || moreRestart, dbg ++ moreDbg)
-
-
--- Console output
-
-renderConsole :: Runtime -> [MoveName] -> Bool -> IORef [Event] -> IO ()
-renderConsole rt moves didRestart lastSeqRef = do
-
-    let seqNow = rtSeq rt
-
-    seqPrev <- readIORef lastSeqRef
-
-    let shouldPrintSeq =
-            didRestart || (not (null seqNow) && seqNow /= seqPrev)
-
-    when shouldPrintSeq $ do
-        putStrLn ("Seq: " ++ prettySequence seqNow)
-
-    writeIORef lastSeqRef seqNow
-
-    mapM_ putStrLn moves
 
 
 -- SDL visual output

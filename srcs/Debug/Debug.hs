@@ -1,6 +1,5 @@
 module Debug.Debug
-    ( debugStep
-    , debugLines
+    (debugLines
     ) where
 
 import Automaton.Run
@@ -38,7 +37,3 @@ debugLines rtBefore ev rtAfter moves resetInfo =
             case moves of
                 []  -> ["(no rule found)"]
                 _   -> "Found end state for:" : map (\m -> "  - " ++ m) moves
-
-debugStep :: Runtime -> Event -> Runtime -> [MoveName] -> ResetInfo -> IO ()
-debugStep a b c d e =
-    mapM_ putStrLn (debugLines a b c d e)

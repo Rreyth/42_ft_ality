@@ -1,14 +1,14 @@
 module UI.Console
     ( displayMapping
-    , runConsole
+    , renderConsole
     ) where
 
-import System.IO
+import Data.IORef
+import Control.Monad (when)
 import qualified Data.Map as Map
 import Input.Keyboard
 import Utils.Types
 import Utils.Helpers
-import Automaton.Types
 import Automaton.Run
 
 displayMapping :: KeyMapping -> IO ()
@@ -21,45 +21,21 @@ displayMapping keymap = do
             putStrLn (k : " -> " ++ show input)
 
 
--- Console mod -> simple run for testing purpose
-runConsole :: Automaton -> KeyMapping -> IO ()
-runConsole autom keymap = do
-    hSetBuffering stdin NoBuffering
-    hSetEcho stdin False
+-- Console output
 
-    putStrLn "--- Console mod ---"
-    putStrLn "Press a key (ESC to quit)\n"
+renderConsole :: Runtime -> [MoveName] -> Bool -> IORef [Event] -> IO ()
+renderConsole rt moves didRestart lastSeqRef = do
 
-    loop (initialRuntime autom)
-    where
-        loop rt = do
-            c <- getChar
-            if c == '\n' then loop rt
-            else if c == '\ESC' then do
-                putStrLn "\nExit."
-            else
-                case Map.lookup c keymap of
-                    Nothing -> do
-                        putStrLn $ "Unrecognized input: " ++ show c
-                        loop rt
+    let seqNow = rtSeq rt
 
-                    Just input -> do
-                        let ev = Press input
-                        let (rt', moves, resetInfo) = stepEvent autom rt ev
+    seqPrev <- readIORef lastSeqRef
 
-                        case resetInfo of
-                            NoReset -> return ()
-                            ResetRestarted e ->
-                                putStrLn $ "Reset: new sequence start with "
-                                        ++ prettyEvent e
-                            ResetIgnored e ->
-                                putStrLn $ "Reset: ignored input "
-                                        ++ prettyEvent e
+    let shouldPrintSeq =
+            didRestart || (not (null seqNow) && seqNow /= seqPrev)
 
-                        putStrLn $ "Sequence: " ++ prettySequence (rtSeq rt')
+    when shouldPrintSeq $ do
+        putStrLn ("Seq: " ++ prettySequence seqNow)
 
-                        if null moves
-                            then return ()
-                            else mapM_ putStrLn moves
+    writeIORef lastSeqRef seqNow
 
-                        loop rt'
+    mapM_ putStrLn moves
