@@ -8,6 +8,7 @@ GHCFLAGS			:=	-Wall -O2 \
 						-package sdl2 \
 						-package sdl2-ttf \
 						-package linear \
+						-package vector \
 						-package StateVar \
 						-package text \
 						-package directory \

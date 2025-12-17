@@ -5,7 +5,10 @@ module UI.Graphical
     ) where
 
 import qualified SDL
+import qualified SDL.Input.GameController as GC
+import qualified SDL.Internal.Types as SDLTypes
 import qualified SDL.Font as TTF
+import qualified Data.Vector as V
 import Linear.V4 (V4(..))
 import Data.Set (Set)
 import qualified Data.Set as Set
@@ -88,6 +91,12 @@ data KeyState = KeyState
     , ksFrames  :: Int
     }
 
+data PadState = PadState
+    { psCurr    :: Set Input
+    , psLogical :: LogicalInput
+    , psFrames  :: Int
+    }
+
 data UIState = UIState
     { uiKeymap  :: [String]
     , uiSeq     :: String
@@ -98,48 +107,53 @@ data UIState = UIState
 emptyState :: KeyState
 emptyState = KeyState Set.empty Set.empty LNone 0
 
+emptyPadState :: PadState
+emptyPadState = PadState Set.empty LNone 0
 
 -- Extract Events (Press, Hold, Combo)
 
 extractEvents :: SDLKeyMapping -> KeyState -> (KeyState, [Event])
 extractEvents sdlmap ks =
-    let currInputsSet   = inputsFromScancodes sdlmap (ksCurrSc ks)
-        inputs          = Set.toList currInputsSet
+    let currInputs =
+            inputsFromScancodes sdlmap (ksCurrSc ks)
 
+        (logical', frames', evs) =
+            extractLogicalEvents currInputs (ksLogical ks) (ksFrames ks)
+
+        ks' = ks { ksLogical = logical', ksFrames = frames' }
+    in
+        (ks', evs)
+
+
+extractLogicalEvents :: Set Input -> LogicalInput -> Int -> (LogicalInput, Int, [Event])
+extractLogicalEvents currInputs oldLogical frames =
+    let inputs = Set.toList currInputs
         newLogical =
             case inputs of
                 []  -> LNone
                 [i] -> LSimple i
                 xs  -> LCombo (sort xs)
 
-        oldLogical = ksLogical ks
         sameLogical = newLogical == oldLogical
-
         holdDelay = 4
     in
         case (sameLogical, newLogical) of
             (True, LSimple i) ->
-                let frames' = ksFrames ks + 1
-                    ks' = ks { ksLogical = newLogical, ksFrames = frames' }
-                in
-                    if frames' >= holdDelay
-                        then (ks', [Hold i])
-                        else (ks', [])
+                let frames' = frames + 1
+                in if frames' >= holdDelay
+                        then (newLogical, frames', [Hold i])
+                        else (newLogical, frames', [])
 
             (True, _) ->
-                let ks' = ks { ksLogical = newLogical }
-                in (ks', [])
+                (newLogical, frames, [])
 
             (False, _) ->
-                let
-                    ks' = ks { ksLogical = newLogical, ksFrames = 0 }
-                    ev =
+                let ev =
                         case newLogical of
-                            LNone       -> []
-                            LSimple i   -> [Press i]
-                            LCombo xs   -> [Combo xs]
-                in
-                    (ks', ev)
+                            LNone     -> []
+                            LSimple i -> [Press i]
+                            LCombo xs -> [Combo xs]
+                in (newLogical, 0, ev)
 
 
 inputsFromScancodes :: SDLKeyMapping -> Set SDL.Scancode -> Set Input
@@ -216,6 +230,66 @@ pollKeyState interesting ks = do
 
     return (ks', events)
 
+-- Poll controller
+
+pollControllerInput :: Set Input -> [SDL.Event] -> Set Input
+pollControllerInput prev evs =
+        foldl handleEvent prev evs
+    where
+        handleEvent acc ev =
+            case SDL.eventPayload ev of
+
+                -- Btns
+                SDL.ControllerButtonEvent e ->
+                    let pressed =
+                            SDL.controllerButtonEventState e
+                                == GC.ControllerButtonPressed
+                        btn = SDL.controllerButtonEventButton e
+                        input =
+                            case btn of
+                                GC.ControllerButtonA -> Just (Btn FK)
+                                GC.ControllerButtonB -> Just (Btn BK)
+                                GC.ControllerButtonX -> Just (Btn FP)
+                                GC.ControllerButtonY -> Just (Btn BP)
+                                GC.ControllerButtonLeftShoulder  -> Just (Btn TH)
+                                GC.ControllerButtonRightShoulder -> Just (Btn KA)
+                                GC.ControllerButtonDpadUp    -> Just (Dir U)
+                                GC.ControllerButtonDpadDown  -> Just (Dir D)
+                                GC.ControllerButtonDpadLeft  -> Just (Dir B)
+                                GC.ControllerButtonDpadRight -> Just (Dir F)
+                                _ -> Nothing
+                    in case input of
+                        Just i | pressed -> Set.insert i acc
+                               | otherwise -> Set.delete i acc
+                        Nothing -> acc
+
+                -- Axis
+                SDL.ControllerAxisEvent e ->
+                    let axis = SDL.controllerAxisEventAxis e
+                        val  = SDL.controllerAxisEventValue e
+                        dead = 8000
+                    in case axis of
+                        GC.ControllerAxisTriggerLeft
+                            | val > dead  -> Set.insert (Btn FS) acc
+                            | otherwise  -> Set.delete (Btn FS) acc
+                        GC.ControllerAxisTriggerRight
+                            | val > dead  -> Set.insert (Btn BL) acc
+                            | otherwise  -> Set.delete (Btn BL) acc
+                        _ -> acc
+
+                _ -> acc
+
+
+updatePadState :: PadState -> Set Input -> (PadState, [Event])
+updatePadState ps inputs =
+    let (logical', frames', evs) =
+            extractLogicalEvents inputs (psLogical ps) (psFrames ps)
+    in
+        ( PadState inputs logical' frames'
+        , evs
+        )
+
+
 -- Focus loss detection
 
 isFocusLostEvent :: SDL.Event -> Bool
@@ -257,9 +331,15 @@ hasQuitEvent =
 
 runSDL :: Automaton -> KeyMapping -> IO ()
 runSDL autom km = do
-    SDL.initialize [SDL.InitVideo]
+    SDL.initialize [SDL.InitVideo, SDL.InitGameController]
     window <- SDL.createWindow "ft_ality" SDL.defaultWindow
     renderer <- SDL.createRenderer window (-1) SDL.defaultRenderer
+
+    ctrls <- GC.availableControllers
+    controller <-
+         if V.null ctrls
+             then pure Nothing
+             else Just <$> GC.openController (V.head ctrls)
 
     TTF.initialize
     fontPath <- checkFontPath
@@ -276,8 +356,10 @@ runSDL autom km = do
 
     let ui0 = UIState keymapLines "" [] []
 
-    loop renderer font keymapLines autom sdlKm rt0 emptyState False lastSeqRef ui0
+    loop renderer font autom sdlKm controller
+        rt0 emptyState emptyPadState False lastSeqRef ui0
 
+    maybe (pure ()) GC.closeController controller
     SDL.destroyRenderer renderer
     SDL.destroyWindow window
     TTF.free font
@@ -287,10 +369,14 @@ runSDL autom km = do
 
 -- Loop : 25 FPS
 
-loop :: SDL.Renderer -> TTF.Font -> [String]
-        -> Automaton -> SDLKeyMapping ->
-        Runtime -> KeyState -> Bool -> IORef [Event] -> UIState -> IO ()
-loop rnd font kmLines autom sdlmap rt ks debug lastSeqRef ui = do
+loop :: SDL.Renderer -> TTF.Font
+     -> Automaton -> SDLKeyMapping -> Maybe SDLTypes.GameController
+     -> Runtime -> KeyState -> PadState -> Bool
+     -> IORef [Event] -> UIState
+     -> IO ()
+loop rnd font autom sdlmap mCtrl
+    rt ks ps debug lastSeqRef ui = do
+
     startTicks <- SDL.ticks
 
     (ks', rawEvents) <- pollKeyState (Map.keys sdlmap) ks
@@ -300,11 +386,22 @@ loop rnd font kmLines autom sdlmap rt ks debug lastSeqRef ui = do
     if wantQuit
     then return ()
     else do
-        let debug' = if isF1Pressed rawEvents then not debug else debug
+        let debug' =
+                if isF1Pressed rawEvents
+                    then not debug
+                    else debug
 
-        let (ks'', events) = extractEvents sdlmap ks'
+        -- keyboard
+        let (ks'', kbEvents) = extractEvents sdlmap ks'
 
-        (rt', moves, didRestart, dbgLines) <- feedEvents autom rt events debug'
+        -- controller
+        let padInputs = pollControllerInput (psCurr ps) rawEvents
+        let (ps'', padEvents) = updatePadState ps padInputs
+
+        let events = kbEvents ++ padEvents
+
+        (rt', moves, didRestart, dbgLines) <-
+            feedEvents autom rt events debug'
 
         -- Console
         renderConsole rt' moves didRestart lastSeqRef
@@ -312,7 +409,8 @@ loop rnd font kmLines autom sdlmap rt ks debug lastSeqRef ui = do
         -- SDL HUD
         let ui' =
                 ui
-                    {uiSeq = "Seq: " ++ prettySequence (rtSeq rt')
+                    { uiKeymap = uiKeymap ui
+                    , uiSeq   = "Seq: " ++ prettySequence (rtSeq rt')
                     , uiMoves =
                         if not (null moves)
                             then moves
@@ -326,18 +424,21 @@ loop rnd font kmLines autom sdlmap rt ks debug lastSeqRef ui = do
                                 then dbgLines
                                 else if not (null events)
                                     then []
-                                    else uiDebug ui}
-
-        renderUI rnd font ui
+                                    else uiDebug ui
+                    }
+        -- TODO: change keymap when input diff (keyboard/controller)
+        -- TODO: when more than 15 moves cant display everything -> modif win size ? modif font size ?
+        renderUI rnd font ui'
 
         -- frame pacing
         endTicks <- SDL.ticks
-        let frameMs     = endTicks - startTicks
-            targetMS    = 66 :: Word32 -- 66 MS ± = 15 fps
+        let frameMs  = endTicks - startTicks
+            targetMS = 66 :: Word32 -- 66 MS ± = 15 fps
         when (frameMs < targetMS) $
             threadDelay (fromIntegral ((targetMS - frameMs) * 1000))
 
-        loop rnd font kmLines autom sdlmap rt' ks'' debug' lastSeqRef ui'
+        loop rnd font autom sdlmap mCtrl
+            rt' ks'' ps'' debug' lastSeqRef ui'
 
 
 -- Apply events to the automaton
