@@ -6,8 +6,14 @@ GHC					:= ghc
 GHCFLAGS			:=	-Wall -O2 \
 						-package containers \
 						-package sdl2 \
+						-package sdl2-ttf \
+						-package linear \
+						-package StateVar \
+						-package text \
+						-package directory \
 						-I$(HOME)/.local/include \
-						-L$(HOME)/.local/lib -lSDL2
+						-L$(HOME)/.local/lib \
+						-lSDL2 -lSDL2_ttf
 
 #=====================================NAME=====================================#
 NAME				:= ft_ality

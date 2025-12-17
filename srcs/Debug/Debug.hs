@@ -1,40 +1,44 @@
 module Debug.Debug
     ( debugStep
+    , debugLines
     ) where
 
 import Automaton.Run
 import Utils.Helpers
 import Utils.Types
 
+debugLines :: Runtime -> Event -> Runtime -> [MoveName] -> ResetInfo -> [String]
+debugLines rtBefore ev rtAfter moves resetInfo =
+        ["[DEBUG]"]
+        ++ stepLines
+        ++ ruleLines
+        ++ [""]
+    where
+        stepLines =
+            case resetInfo of
+                NoReset ->
+                    [   "State " ++ show (rtState rtBefore)
+                        ++ " --" ++ prettyEvent ev ++ "--> "
+                        ++ "State " ++ show (rtState rtAfter)
+                    ]
+
+                ResetRestarted e ->
+                    [   "State " ++ show (rtState rtBefore)
+                        ++ " --" ++ prettyEvent e ++ "--> RESET (restart)"
+                    ,   "State 0 --" ++ prettyEvent e ++ "--> "
+                        ++ "State " ++ show (rtState rtAfter)
+                    ]
+
+                ResetIgnored e ->
+                    [   "State " ++ show (rtState rtBefore)
+                        ++ " --" ++ prettyEvent e ++ "--> RESET (ignored)"
+                    ]
+
+        ruleLines =
+            case moves of
+                []  -> ["(no rule found)"]
+                _   -> "Found end state for:" : map (\m -> "  - " ++ m) moves
+
 debugStep :: Runtime -> Event -> Runtime -> [MoveName] -> ResetInfo -> IO ()
-debugStep rtBefore ev rtAfter moves resetInfo = do
-    putStrLn "[DEBUG]"
-
-    case resetInfo of
-        NoReset ->
-            putStrLn $
-                "State " ++ show (rtState rtBefore)
-                ++ " --" ++ prettyEvent ev ++ "--> "
-                ++ "State " ++ show (rtState rtAfter)
-
-        ResetRestarted e -> do
-            putStrLn $
-                "State " ++ show (rtState rtBefore)
-                ++ " --" ++ prettyEvent e ++ "--> RESET (restart)"
-
-            putStrLn $
-                "State 0 --" ++ prettyEvent e ++ "--> "
-                ++ "State " ++ show (rtState rtAfter)
-
-        ResetIgnored e ->
-            putStrLn $
-                "State " ++ show (rtState rtBefore)
-                ++ " --" ++ prettyEvent e ++ "--> RESET (ignored)"
-
-    case moves of
-        []  -> putStrLn "(no rule found)"
-        _   -> do
-            putStrLn "Found end state for:"
-            mapM_ (\m -> putStrLn ("\t- " ++ m)) moves
-
-    putStrLn ""
+debugStep a b c d e =
+    mapM_ putStrLn (debugLines a b c d e)

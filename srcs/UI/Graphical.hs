@@ -5,6 +5,8 @@ module UI.Graphical
     ) where
 
 import qualified SDL
+import qualified SDL.Font as TTF
+import Linear.V4 (V4(..))
 import Data.Set (Set)
 import qualified Data.Set as Set
 import Data.Map (Map)
@@ -15,14 +17,19 @@ import Control.Concurrent (threadDelay)
 import Control.Monad (when)
 import Data.IORef
 import Data.Char (toLower)
-import Data.Word (Word32)
+import Data.Word (Word32, Word8)
+import Foreign.C.Types (CInt)
+import qualified Data.Text as Text
+import System.Directory (doesFileExist)
+import Data.StateVar (($=))
+import Unsafe.Coerce (unsafeCoerce)
 
 import Automaton.Run
 import Automaton.Types
 import Utils.Types
 import Utils.Helpers
 import Input.Keyboard
-import Debug.Debug (debugStep)
+import Debug.Debug (debugStep, debugLines)
 
 
 -- SDL Key Mapping : Scancode → Input
@@ -59,12 +66,6 @@ charToScancode c =
         '6' -> SDL.Scancode6;   '7' -> SDL.Scancode7;   '8' -> SDL.Scancode8
         '9' -> SDL.Scancode9
 
-        -- Arrow keys --TODO find symbol ?
---        '<' -> SDL.ScancodeLeft
---        '>' -> SDL.ScancodeRight
---        '^' -> SDL.ScancodeUp
---        'v' -> SDL.ScancodeDown
-
         -- Otherwise
         _   -> SDL.ScancodeUnknown
 
@@ -84,6 +85,13 @@ data KeyState = KeyState
     , ksCurrSc  :: Set SDL.Scancode
     , ksLogical :: LogicalInput
     , ksFrames  :: Int
+    }
+
+data UIState = UIState
+    { uiKeymap  :: [String]
+    , uiSeq     :: String
+    , uiMoves   :: [String]
+    , uiDebug   :: [String]
     }
 
 emptyState :: KeyState
@@ -252,22 +260,36 @@ runSDL autom km = do
     window <- SDL.createWindow "ft_ality" SDL.defaultWindow
     renderer <- SDL.createRenderer window (-1) SDL.defaultRenderer
 
+    TTF.initialize
+    fontPath <- checkFontPath
+    font <- TTF.load fontPath 16
+
+    let keymapLines =
+            [ c : " -> " ++ show input
+            | (c, input) <- Map.toList km
+            ]
+
     lastSeqRef <- newIORef []
     let sdlKm = makeSDLKeymap km
     let rt0   = initialRuntime autom
 
-    loop renderer autom sdlKm rt0 emptyState False lastSeqRef
+    let ui0 = UIState keymapLines "" [] []
+
+    loop renderer font keymapLines autom sdlKm rt0 emptyState False lastSeqRef ui0
 
     SDL.destroyRenderer renderer
     SDL.destroyWindow window
+    TTF.free font
+    TTF.quit
     SDL.quit
 
 
 -- Loop : 25 FPS
 
-loop :: SDL.Renderer -> Automaton -> SDLKeyMapping ->
-        Runtime -> KeyState -> Bool -> IORef [Event] -> IO ()
-loop rnd autom sdlmap rt ks debug lastSeqRef = do
+loop :: SDL.Renderer -> TTF.Font -> [String]
+        -> Automaton -> SDLKeyMapping ->
+        Runtime -> KeyState -> Bool -> IORef [Event] -> UIState -> IO ()
+loop rnd font kmLines autom sdlmap rt ks debug lastSeqRef ui = do
     startTicks <- SDL.ticks
 
     (ks', rawEvents) <- pollKeyState (Map.keys sdlmap) ks
@@ -281,9 +303,31 @@ loop rnd autom sdlmap rt ks debug lastSeqRef = do
 
         let (ks'', events) = extractEvents sdlmap ks'
 
-        (rt', moves, didRestart) <- feedEvents autom rt events debug'
+        (rt', moves, didRestart, dbgLines) <- feedEvents autom rt events debug'
 
-        renderConsole rnd rt' moves didRestart lastSeqRef
+        -- Console
+        renderConsole rt' moves didRestart lastSeqRef
+
+        -- SDL HUD
+        let ui' =
+                ui
+                    {uiSeq = "Seq: " ++ prettySequence (rtSeq rt')
+                    , uiMoves =
+                        if not (null moves)
+                            then moves
+                            else if not (null events)
+                                then []
+                                else uiMoves ui
+                    , uiDebug =
+                        if not debug'
+                            then []
+                            else if not (null dbgLines)
+                                then dbgLines
+                                else if not (null events)
+                                    then []
+                                    else uiDebug ui}
+
+        renderUI rnd font ui
 
         -- frame pacing
         endTicks <- SDL.ticks
@@ -292,32 +336,32 @@ loop rnd autom sdlmap rt ks debug lastSeqRef = do
         when (frameMs < targetMS) $
             threadDelay (fromIntegral ((targetMS - frameMs) * 1000))
 
-        loop rnd autom sdlmap rt' ks'' debug' lastSeqRef
+        loop rnd font kmLines autom sdlmap rt' ks'' debug' lastSeqRef ui'
 
 
 -- Apply events to the automaton
 
-feedEvents :: Automaton -> Runtime -> [Event] -> Bool -> IO (Runtime, [MoveName], Bool)
-feedEvents _ rt [] _ = return (rt, [], False)
+feedEvents :: Automaton -> Runtime -> [Event] -> Bool -> IO (Runtime, [MoveName], Bool, [String])
+feedEvents _ rt [] _ = return (rt, [], False, [])
 feedEvents autom rt (e:es) debug = do
     let (rt', moves, resetInfo) = stepEvent autom rt e
-
-    when debug $
-        debugStep rt e rt' moves resetInfo
 
     let didRestart =
             case resetInfo of
                 ResetRestarted _    -> True
                 _                   -> False
 
-    (rtFinal, more, restarts) <- feedEvents autom rt' es debug
-    return (rtFinal, moves ++ more, didRestart || restarts)
+    let dbg = if debug then debugLines rt e rt' moves resetInfo else []
+    if debug then do (mapM_ putStrLn dbg) else putStrLn ""
+
+    (rtFinal, moreMoves, moreRestart, moreDbg) <- feedEvents autom rt' es debug
+    return (rtFinal, moves ++ moreMoves, didRestart || moreRestart, dbg ++ moreDbg)
 
 
--- Console output -- TODO replace with bonus
+-- Console output
 
-renderConsole :: SDL.Renderer -> Runtime -> [MoveName] -> Bool -> IORef [Event] -> IO ()
-renderConsole _ rt moves didRestart lastSeqRef = do
+renderConsole :: Runtime -> [MoveName] -> Bool -> IORef [Event] -> IO ()
+renderConsole rt moves didRestart lastSeqRef = do
 
     let seqNow = rtSeq rt
 
@@ -332,3 +376,65 @@ renderConsole _ rt moves didRestart lastSeqRef = do
     writeIORef lastSeqRef seqNow
 
     mapM_ putStrLn moves
+
+
+-- SDL visual output
+
+checkFontPath :: IO FilePath
+checkFontPath = do
+    let path = "assets/font.ttf"
+    exists <- doesFileExist path
+    if exists
+        then pure path
+        else error $
+            "Font not found: " ++ path
+
+
+drawText :: SDL.Renderer -> TTF.Font -> (CInt, CInt) -> String -> IO ()
+drawText renderer font (x, y) s = do
+    surface0 <- TTF.blended
+                  font
+                  (coerceColor (V4 255 255 255 255))
+                  (Text.pack s)
+    let surface = coerceSurface surface0
+    texture <- SDL.createTextureFromSurface renderer surface
+    SDL.freeSurface surface
+
+    SDL.TextureInfo _ _ w h <- SDL.queryTexture texture
+    let dst =
+            SDL.Rectangle
+                (SDL.P (SDL.V2 x y))
+                (SDL.V2 (fromIntegral w) (fromIntegral h))
+
+    SDL.copy renderer texture Nothing (Just dst)
+    SDL.destroyTexture texture
+
+
+renderUI :: SDL.Renderer -> TTF.Font -> UIState -> IO ()
+renderUI renderer font ui = do
+        SDL.rendererDrawColor renderer $= V4 0 0 0 255
+        SDL.clear renderer
+
+        -- Layout
+        drawBlock   10  10  "Key Mapping"   (uiKeymap ui)
+        drawBlock   10  280 "Sequence"      [uiSeq ui]
+        drawBlock   10  330 "Moves"         (uiMoves ui)
+        drawBlock   250  10 "Debug (F1)"    (uiDebug ui)
+
+        SDL.present renderer
+    where
+        lineH = 18 :: CInt
+
+        drawBlock :: CInt -> CInt -> String -> [String] -> IO ()
+        drawBlock x y title ls = do
+            drawText renderer font (x, y) title
+            let y0 = y + lineH + 4
+            mapM_   (\(i, l) -> drawText renderer font (x, y0 + fromIntegral i * lineH) l)
+                    (zip [(0::Int)..] (filter (not . null) ls))
+
+
+coerceSurface :: a -> b
+coerceSurface = unsafeCoerce
+
+coerceColor :: V4 Word8 -> TTF.Color
+coerceColor = unsafeCoerce

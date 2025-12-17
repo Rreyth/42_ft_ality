@@ -13,4 +13,13 @@ export PKG_CONFIG_PATH=$HOME/.local/lib/pkgconfig:$PKG_CONFIG_PATH
 export PATH=$HOME/.local/bin:$PATH
 cabal update
 cabal install --lib sdl2
+cd ..
+wget https://github.com/libsdl-org/SDL_ttf/releases/download/release-2.24.0/SDL2_ttf-2.24.0.tar.gz
+tar -xzf SDL2_ttf-2.24.0.tar.gz
+cd SDL2_ttf-2.24.0
+./configure --prefix=$HOME/.local
+make -j4
+make install
+cabal update
+cabal install --lib sdl2-ttf
 cd $old
