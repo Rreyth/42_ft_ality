@@ -332,7 +332,10 @@ hasQuitEvent =
 runSDL :: Automaton -> KeyMapping -> IO ()
 runSDL autom km = do
     SDL.initialize [SDL.InitVideo, SDL.InitGameController]
-    window <- SDL.createWindow "ft_ality" SDL.defaultWindow
+    let win = SDL.defaultWindow
+            { SDL.windowMode    = SDL.Maximized
+            }
+    window <- SDL.createWindow "ft_ality" win
     renderer <- SDL.createRenderer window (-1) SDL.defaultRenderer
 
     ctrls <- GC.availableControllers
@@ -427,7 +430,6 @@ loop rnd font autom sdlmap mCtrl
                                     else uiDebug ui
                     }
         -- TODO: change keymap when input diff (keyboard/controller)
-        -- TODO: when more than 15 moves cant display everything -> modif win size ? modif font size ?
         renderUI rnd font ui'
 
         -- frame pacing
@@ -454,7 +456,8 @@ feedEvents autom rt (e:es) debug = do
                 _                   -> False
 
     let dbg = if debug then debugLines rt e rt' moves resetInfo else []
-    if debug then do (mapM_ putStrLn dbg) else putStrLn ""
+    when debug $
+        mapM_ putStrLn dbg
 
     (rtFinal, moreMoves, moreRestart, moreDbg) <- feedEvents autom rt' es debug
     return (rtFinal, moves ++ moreMoves, didRestart || moreRestart, dbg ++ moreDbg)
@@ -499,9 +502,9 @@ renderUI renderer font ui = do
 
         -- Layout
         drawBlock   10  10  "Key Mapping"   (uiKeymap ui)
-        drawBlock   10  280 "Sequence"      [uiSeq ui]
-        drawBlock   10  330 "Moves"         (uiMoves ui)
-        drawBlock   250  10 "Debug (F1)"    (uiDebug ui)
+        drawBlock   660  10 "Sequence"      [uiSeq ui]
+        drawBlock   660  70 "Moves"         (uiMoves ui)
+        drawBlock   1320  10 "Debug (F1)"    (uiDebug ui)
 
         SDL.present renderer
     where
