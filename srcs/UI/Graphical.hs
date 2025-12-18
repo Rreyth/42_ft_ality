@@ -333,7 +333,7 @@ runSDL :: Automaton -> KeyMapping -> IO ()
 runSDL autom km = do
     SDL.initialize [SDL.InitVideo, SDL.InitGameController]
     let win = SDL.defaultWindow
-            { SDL.windowMode    = SDL.Maximized
+            { SDL.windowMode    = SDL.FullscreenDesktop
             }
     window <- SDL.createWindow "ft_ality" win
     renderer <- SDL.createRenderer window (-1) SDL.defaultRenderer
@@ -429,7 +429,7 @@ loop rnd font autom sdlmap mCtrl
                                     then []
                                     else uiDebug ui
                     }
-        -- TODO: change keymap when input diff (keyboard/controller)
+
         renderUI rnd font ui'
 
         -- frame pacing
@@ -500,11 +500,14 @@ renderUI renderer font ui = do
         SDL.rendererDrawColor renderer $= V4 0 0 0 255
         SDL.clear renderer
 
+        let padKeymap = formatPadKeys
+
         -- Layout
-        drawBlock   10  10  "Key Mapping"   (uiKeymap ui)
-        drawBlock   660  10 "Sequence"      [uiSeq ui]
-        drawBlock   660  70 "Moves"         (uiMoves ui)
-        drawBlock   1320  10 "Debug (F1)"    (uiDebug ui)
+        drawBlock   10      10  "Key Mapping"       (uiKeymap ui)
+        drawBlock   300     10  "Gamepad Mapping"   padKeymap
+        drawBlock   660     10  "Sequence"          [uiSeq ui]
+        drawBlock   660     70  "Moves"             (uiMoves ui)
+        drawBlock   1320    10  "Debug (F1)"        (uiDebug ui)
 
         SDL.present renderer
     where
@@ -516,6 +519,23 @@ renderUI renderer font ui = do
             let y0 = y + lineH + 4
             mapM_   (\(i, l) -> drawText renderer font (x, y0 + fromIntegral i * lineH) l)
                     (zip [(0::Int)..] (filter (not . null) ls))
+
+
+formatPadKeys :: [String]
+formatPadKeys =
+    [ "up      -> Dir U"
+    , "down -> Dir D"
+    , "left     -> Dir B"
+    , "right   -> Dir F"
+    , "A        -> Btn FK"
+    , "B        -> Btn BK"
+    , "X        -> Btn FP"
+    , "Y        -> Btn BP"
+    , "LB      -> Btn TH"
+    , "LT      -> Btn FS"
+    , "RB      -> Btn KA"
+    , "RT      -> Btn BL"
+    ]
 
 
 coerceSurface :: a -> b
